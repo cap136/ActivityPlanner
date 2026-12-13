@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity Planner</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect x=%228%22 y=%2222%22 width=%2250%22 height=%2218%22 rx=%226%22 fill=%22%23ffcf3f%22/><rect x=%2230%22 y=%2248%22 width=%2262%22 height=%2218%22 rx=%226%22 fill=%22%239fe3c6%22/><circle cx=%2228%22 cy=%2282%22 r=%2212%22 fill=%22%23ff6b4a%22/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="7" width="22" height="7" rx="3" fill="#ffcf3f"/><rect x="12" y="17" width="25" height="7" rx="3" fill="#9fe3c6"/><circle cx="11" cy="31" r="5" fill="#ff6b4a"/><rect x="19" y="28" width="15" height="6" rx="3" fill="#fff"/></svg>
+    <div><h1>Activity <span>Planner</span></h1><p>Crafts, activities and SEL / EF lessons on a year timeline.</p></div>
+    <div class="right"><span id="saved"></span><a class="hbtn" href="https://cap136.github.io/ActivityRecipes/" target="_blank" rel="noopener">Activity Recipes</a><a class="hbtn" id="lpLink" href="https://cap136.github.io/LessonPlanner/" target="_blank" rel="noopener">Lesson Planner</a><button class="hbtn" id="setBtn" aria-label="Settings">Settings</button></div>
+  </div>
+  <nav id="nav">
+    <button data-v="home" class="on">My plans</button>
+    <button data-v="new">New plan</button>
+    <button data-v="library">Library</button>
+    <button data-v="supplies">Supplies &amp; safety</button>
+    <button data-v="survey">Parent survey</button>
+    <button data-v="shared">Shared rooms</button>
+  </nav>
+</header>
+<main id="main"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
