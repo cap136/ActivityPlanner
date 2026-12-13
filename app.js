@@ -1,4 +1,5 @@
-/* Activity Planner v1.1 (2026-12-12): library, lessons and supplies can be edited right on the site.
+/* Activity Planner v1.2 (2026-12-13): tabs up top for Activity sections, SEL competencies and Executive function skills, one lane each.
+   v1.1 (2026-12-12): library, lessons and supplies can be edited right on the site.
    v1.0 (2026-12-12): the Craft & Activity Planner as a year timeline + library.
    Built on Timeline Builder v1.3 (drag, stretch, park, undo/redo, shared rooms) and styled like the Lesson Planner.
    Library is read live from the planner sheet through connect/planner-connect.gs (no child or family information).
@@ -212,7 +213,7 @@ function setHide(k,id,on){var e=ED();if(on)e.hide[k][id]=1;else delete e.hide[k]
 function hideWithUndo(k,id){var x=itemOf(k,id),t=x?(x[TKEY[k]]||''):'';setHide(k,id,true);if(EDF&&EDF.id===id)closeFloat();reView();
   var tt=$('toast');tt.innerHTML='<span>Hid "'+esc(t)+'" from the site. It is still in your sheet.</span><button type="button">Undo</button>';tt.className='show';
   tt.querySelector('button').onclick=function(){setHide(k,id,false);tt.className='';reView()};clearTimeout(toastT);toastT=setTimeout(function(){tt.className=''},6000)}
-function reView(){if(VIEW.v==='library')renderLibrary();else if(VIEW.v==='supplies')renderSupplies()}
+function reView(){if(/^dom-/.test(VIEW.v))renderDomain(VIEW.v.slice(4));else if(VIEW.v==='library')renderLibrary();else if(VIEW.v==='supplies')renderSupplies()}
 function reViewSoon(){clearTimeout(reT);reT=setTimeout(reView,500)}
 /* rename a supply everywhere it is used, so activities keep pointing at it */
 function renameSupply(oldN,newN){if(!oldN||!newN||oldN.toLowerCase()===newN.toLowerCase())return;var lo=oldN.toLowerCase(),n=0;
@@ -373,7 +374,7 @@ var VIEW={v:'home',tl:null};
 function go(v,extra){VIEW={v:v,tl:extra&&extra.tl||null,room:extra&&extra.room||null};closeFloat();
   [].forEach.call(document.querySelectorAll('#nav button'),function(b){b.classList.toggle('on',b.dataset.v===v)});
   var m=$('main');m.innerHTML='';window.scrollTo(0,0);
-  if(v==='home')drawHome();else if(v==='new')drawNew(extra);else if(v==='library')drawLibrary();else if(v==='supplies')drawSupplies();else if(v==='survey')drawSurvey();else if(v==='shared')drawShared();else if(v==='tl')drawTimeline();else if(v==='room')drawRoom()}
+  if(v==='home')drawHome();else if(v==='new')drawNew(extra);else if(v==='library')drawLibrary();else if(/^dom-/.test(v))drawDomain(v.slice(4));else if(v==='supplies')drawSupplies();else if(v==='survey')drawSurvey();else if(v==='shared')drawShared();else if(v==='tl')drawTimeline();else if(v==='room')drawRoom()}
 
 /* ---- home ---- */
 function miniBars(tl){var days=schoolDays(tl).length||1,lanes=tl.lanes.slice(0,4),h='';
@@ -903,6 +904,39 @@ function lessonActsBox(l){var ids={};(l.acts||'').split('•').forEach(function(
   function rows(list){return list.length?list.map(function(a){var mi=missing(a).length;return '<div class="lrow"><button class="link" data-adet="'+a.id+'">'+esc(a.name)+'</button> <span class="meta">'+esc(a.section)+' · '+(mi?mi+' missing':'ready')+'</span></div>'}).join(''):'<p class="meta">None</p>'}
   var o=overlay('<div class="bar" style="justify-content:space-between"><h2>'+esc(l.title)+'</h2><button data-x>Done</button></div><h3>Linked activities</h3>'+rows(linked)+'<h3 style="margin-top:10px">Same skills</h3>'+rows(same));
   [].forEach.call(o.querySelectorAll('[data-adet]'),function(b){b.onclick=function(){o.remove();actBox(actBy(b.dataset.adet))}})}
+
+
+/* ---------------- Domain tabs (v1.2): one tab each for activity sections, SEL competencies and EF skills,
+   with one lane per section / competency / skill, like the lanes in New plan step 2 ---------------- */
+var DOMT={section:'Activity sections',sel:'SEL competencies',ef:'Executive function skills'};
+var DF={q:'',age:'',make:'all',open:{}};
+function drawDomain(by){var m=$('main');m.innerHTML='<p class="meta">Loading your activities…</p>';loadLib().then(function(){renderDomain(by)})}
+function domFits(a){var q=DF.q.toLowerCase(),age=+DF.age||0;if(age&&(a.lo>age||a.hi<age))return false;if(DF.make!=='all'&&missing(a).length>+DF.make)return false;
+  if(q&&(a.name+' '+a.section+' '+a.supplies.join(' ')+' '+a.sel.join(' ')+' '+a.ef.join(' ')+' '+a.instructions).toLowerCase().indexOf(q)<0)return false;return true}
+function renderDomain(by){var m=$('main'),acts=LIB.acts.filter(domFits),lanes=laneOptions(by),need=LIB.src==='starter'&&by!=='section';
+  var looks={};(LIB.skills||[]).forEach(function(s){looks[s.skill]=s.looks});
+  var h='<div class="bar"><h2 class="grow" style="font-size:24px">'+esc(DOMT[by])+'</h2><span class="meta">'+esc(libNote())+'</span></div>'+
+   '<p class="meta tip">One lane per '+esc(LBN[by])+'. An activity shows in every lane it is tagged with. Tap a name to rename it, Edit to change its tags, + to add an activity to that lane.</p>'+
+   (need?'<p class="bad">SEL and EF tags come from your planner sheet. Connect it in Settings to fill these lanes.</p>':'')+
+   '<div class="sec filters"><input type="search" data-d="q" placeholder="Search activities, supplies, skills" value="'+esc(DF.q)+'" class="grow">'+
+   '<label class="meta">Age <input type="number" data-d="age" min="2" max="21" value="'+esc(DF.age)+'" style="width:70px" placeholder="any"></label>'+
+   '<select data-d="make">'+[['all','Any supplies'],['0','I have everything'],['1','Missing 1 at most'],['2','Missing 2 at most']].map(function(o){return '<option value="'+o[0]+'"'+(DF.make===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>'+
+   '<button class="link" data-dall="1">Open all</button><button class="link" data-dall="0">Close all</button></div>';
+  var untagged=acts.filter(function(a){return !laneKeys(a,by).filter(Boolean).length});
+  lanes.concat(untagged.length?['']:[]).forEach(function(k,i){var list=k?acts.filter(function(a){return laneKeys(a,by).indexOf(k)>=0}).sort(actRank):untagged.sort(actRank),key=by+':'+k,open=DF.open[key]!==false;
+    h+='<div class="dlane"><div class="dlh" style="border-left-color:'+COLORS[i%COLORS.length]+'"><button class="dtog" data-dtog="'+esc(key)+'" aria-expanded="'+open+'">'+(open?'−':'+')+'</button>'+
+      '<div class="grow"><h3>'+esc(k||'Not tagged yet')+' <span class="meta">'+plural(list.length,'activity')+'</span></h3>'+(looks[k]?'<div class="meta">'+esc(looks[k])+'</div>':'')+'</div>'+
+      (k?'<button class="alt" data-dnew="'+esc(k)+'" title="Add an activity to this lane">+ Activity</button>':'')+'</div>'+
+      (open?(list.length?'<div class="drow">'+list.map(actCard).join('')+'</div>':'<p class="empty">Nothing here yet'+(DF.q||DF.age||DF.make!=='all'?' with these filters':'')+'.</p>'):'')+'</div>'});
+  m.innerHTML=h;wireGo(m);wireEdits(m);
+  [].forEach.call(m.querySelectorAll('[data-adet]'),function(b){b.onclick=function(){actBox(actBy(b.dataset.adet))}});
+  [].forEach.call(m.querySelectorAll('[data-aadd]'),function(b){b.onclick=function(){addToPlanBox(actBy(b.dataset.aadd))}});
+  [].forEach.call(m.querySelectorAll('[data-dtog]'),function(b){b.onclick=function(){var k=b.dataset.dtog;DF.open[k]=DF.open[k]===false;renderDomain(by)}});
+  [].forEach.call(m.querySelectorAll('[data-dall]'),function(b){b.onclick=function(){var on=b.dataset.dall==='1';lanes.concat(['']).forEach(function(k){DF.open[by+':'+k]=on});renderDomain(by)}});
+  [].forEach.call(m.querySelectorAll('[data-dnew]'),function(b){b.onclick=function(e){e.stopPropagation();var k=b.dataset.dnew,pre=by==='section'?{section:k}:by==='sel'?{sel:[k]}:{ef:[k]};
+    var id=newItem('a',pre);renderDomain(by);edFloat('a',id);var i=$('float').querySelector('[data-ef="name"]');if(i){i.focus();i.select()}}});
+  [].forEach.call(m.querySelectorAll('[data-d]'),function(el){el.addEventListener(el.type==='search'?'input':'change',function(){var k=el.dataset.d;DF[k]=el.value;clearTimeout(el._t);
+    el._t=setTimeout(function(){renderDomain(by);var x=m.querySelector('[data-d="'+k+'"]');if(x&&x.type==='search'){x.focus();var n=x.value.length;try{x.setSelectionRange(n,n)}catch(e){}}},el.type==='search'?250:0)})})}
 
 /* ---------------- Supplies & safety ---------------- */
 var SF={tab:'make',q:'',age:'',lvl:4,miss:'2',cat:'',edit:false};

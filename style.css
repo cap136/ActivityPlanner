@@ -170,3 +170,12 @@ details summary{cursor:pointer;margin-top:6px}
 .sup.ed{display:inline-flex;align-items:center;gap:2px;border:2px solid var(--plum);color:var(--plum);padding:0 2px 0 0}
 .sup.ed button{border:0;background:none;min-height:28px;padding:0 6px;font-size:13px;color:inherit;font-weight:800}
 .sup.ed .sedx{padding:0 6px;font-size:15px;color:var(--mut)}.sup.ed .sedx:hover{color:var(--coral)}
+
+/* v1.2: domain tabs, one lane per section / competency / skill */
+.dlane{background:var(--card);border:3px solid var(--line);border-radius:16px;margin-bottom:12px;overflow:hidden}
+.dlh{display:flex;align-items:center;gap:10px;padding:10px 12px;border-left:12px solid var(--plum);background:var(--soft)}
+.dlh h3{font-size:18px;margin:0}.dlh .grow{flex:1;min-width:0}
+.dtog{width:34px;height:34px;min-height:0;padding:0;border-radius:50%;font-size:18px;line-height:1}
+.drow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(250px,270px);gap:12px;overflow-x:auto;padding:12px;scroll-snap-type:x proximity}
+.drow .card{scroll-snap-align:start}
+.dlane>.empty{padding:10px 14px}
