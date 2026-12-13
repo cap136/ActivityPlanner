@@ -1,5 +1,7 @@
 /**
- * Activity Planner — Apps Script backend (v1.0, 2026-12-12)
+ * Activity Planner — Apps Script backend (v1.1, 2026-12-12)
+ * v1.1: the site can edit the library. Activities, Lessons & Resources and Supplies Key rows are written
+ *       into the Craft & Activity Planner sheet when the site sends this script's editor code.
  * For https://cap136.github.io/ActivityPlanner/
  * Does two things:
  *  1. Sends the site the planner's library, read live from the Craft & Activity Planner sheet (PLANNER_ID):
@@ -7,13 +9,16 @@
  *     It never sends Survey Responses, Participation Summary or the "Kids to check" column, so no child or
  *     family information leaves the sheet.
  *  2. Saves each person's plans and templates, and runs Shared rooms (same as Timeline Builder).
+ *  3. Writes edits made on the site (Library and Supplies) back into the planner sheet. Only people with the
+ *     editor code can do this. setup() makes the code and puts it in an "Editor code" tab of the Plans sheet.
  *
  * SETUP (about 5 minutes, once)
  * 1. Make a Google Sheet named "Activity Planner - Plans" (plans are saved here, not in the planner sheet).
  *    Go to script.new, paste this whole file as Code.gs, and put that sheet's ID in SHEET_ID below.
- * 2. Run setup() once and allow it. It makes the tabs.
+ * 2. Run setup() once and allow it. It makes the tabs and your editor code (in the "Editor code" tab).
  * 3. Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone. Copy the Web app URL.
  * 4. Put the URL in config.js on GitHub (api: '...'), or paste it in Settings on the site.
+ * 5. On the site, open Settings and paste the editor code. Do this once per device (or use Copy my device link).
  *
  * UPDATING: paste the whole file over Code.gs, then Deploy → Manage deployments → edit (pencil) → Version: New version → Deploy.
  */
@@ -39,6 +44,10 @@ function setup() {
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
     sh.setFrozenRows(1);
   });
+  let ek = ss.getSheetByName('Editor code');
+  if (!ek) ek = ss.insertSheet('Editor code');
+  ek.getRange(1, 1, 2, 2).setValues([['Editor code', 'What it does'], [editKey_(), 'Paste this in Settings on the Activity Planner site so that device can change the Craft & Activity Planner sheet. Do not share it.']]);
+  ek.getRange(1, 1, 1, 2).setFontWeight('bold'); ek.setColumnWidth(2, 520);
   const s1 = ss.getSheetByName('Sheet1');
   if (s1 && ss.getSheets().length > 1 && s1.getLastRow() === 0) ss.deleteSheet(s1);
 }
@@ -94,7 +103,7 @@ function doPost(e) {
   try {
     lock.waitLock(20000);
     const req = JSON.parse(e.postData.contents);
-    const fns = { pull, saveTimeline, deleteTimeline, savePrefs, createRoom, joinRoom, roomGet, roomSave, roomDelete };
+    const fns = { pull, saveTimeline, deleteTimeline, savePrefs, createRoom, joinRoom, roomGet, roomSave, roomDelete, libSave };
     if (!fns[req.fn]) throw new Error('Unknown request');
     return out_({ ok: true, result: fns[req.fn].apply(null, req.args || []) });
   } catch (err) {
@@ -224,4 +233,64 @@ function roomDelete(join, code, id) {
   const hit = rows_('Timelines').filter(x => x.v[0] === id && x.v[2] === r.join)[0];
   if (hit) sh_('Timelines').deleteRow(hit.row);
   return true;
+}
+
+/* ---------- editing the library from the site (v1.1) ---------- */
+const EDIT_TABS = {
+  a: { tab: 'Activities', id: '#', allow: ['Activity', 'Section', 'Ages', 'Time', 'Group size', 'Cost', 'Ability', 'Supplies Needed', 'SEL (CASEL 5)', 'Executive Function', 'Ohio SEL (K-2)', 'Linked lesson IDs', 'Instructions', 'Adaptations', 'Challenge', 'Safety / notes'] },
+  l: { tab: 'Lessons & Resources', id: 'ID', allow: ['Lesson / Resource', 'Link', 'Type', 'Grade band', 'Month · Theme', 'Subject / Content', 'Source', 'SEL (CASEL 5)', 'Executive Function', 'Ohio SEL (K-2)'] },
+  s: { tab: 'Supplies Key', id: 'Supply', allow: ['Supply', 'Category', 'Starting age', 'Level #', 'Main hazards'] }
+};
+function editKey_() {
+  const p = PropertiesService.getScriptProperties();
+  let k = p.getProperty('EDIT_KEY');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(); p.setProperty('EDIT_KEY', k); }
+  return k;
+}
+function nextId_(ids, kind) {
+  if (kind === 'a') return String(ids.reduce((m, x) => Math.max(m, parseInt(x, 10) || 0), 0) + 1);
+  const last = ids.filter(Boolean).pop() || 'L000', m = last.match(/^(.*?)(\d+)$/);
+  if (!m) return last + '-2';
+  let n = parseInt(m[2], 10), id;
+  do { n++; id = m[1] + String(n).padStart(m[2].length, '0'); } while (ids.indexOf(id) >= 0);
+  return id;
+}
+/* key: editor code · kind: a | l | s · id: row to change ('' = new row) · row: { column header: text } */
+function libSave(key, kind, id, row) {
+  const want = PropertiesService.getScriptProperties().getProperty('EDIT_KEY');
+  if (!want) throw new Error('Run setup once in the script to make the editor code.');
+  if (String(key || '').trim().toUpperCase() !== want) throw new Error('That editor code does not match. Check Settings.');
+  const T = EDIT_TABS[kind];
+  if (!T) throw new Error('Unknown list.');
+  const sh = SpreadsheetApp.openById(PLANNER_ID).getSheetByName(T.tab);
+  if (!sh) throw new Error('The planner sheet has no ' + T.tab + ' tab.');
+  const lastCol = sh.getLastColumn(), head = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(h => String(h).trim());
+  const idCol = head.indexOf(T.id);
+  if (idCol < 0) throw new Error('The ' + T.tab + ' tab has no "' + T.id + '" column.');
+  const n = sh.getLastRow();
+  const ids = n > 1 ? sh.getRange(2, idCol + 1, n - 1, 1).getDisplayValues().map(r => String(r[0]).trim()) : [];
+  let r = -1, outId = String(id || '');
+  if (outId) { const lo = outId.toLowerCase(), i = ids.findIndex(x => x.toLowerCase() === lo); if (i >= 0) r = i + 2; }
+  if (r < 0) {
+    let lastFilled = 0; ids.forEach((x, i) => { if (x) lastFilled = i + 1; });
+    r = lastFilled + 2;
+    if (kind !== 's') { outId = nextId_(ids.slice(0, lastFilled), kind); sh.getRange(r, idCol + 1).setValue(kind === 'a' ? Number(outId) : outId); }
+    if (lastFilled > 0) { /* carry the row above's formulas (ratings, levels) into the new row */
+      const above = sh.getRange(r - 1, 1, 1, lastCol).getFormulasR1C1()[0], here = sh.getRange(r, 1, 1, lastCol).getFormulas()[0];
+      above.forEach((fm, c) => { if (fm && !here[c]) sh.getRange(r, c + 1).setFormulaR1C1(fm); });
+    }
+  }
+  const formulas = sh.getRange(r, 1, 1, lastCol).getFormulas()[0], skipped = [];
+  Object.keys(row || {}).forEach(h => {
+    if (T.allow.indexOf(h) < 0) return;
+    let c = head.indexOf(h), v = String(row[h] == null ? '' : row[h]).slice(0, 20000);
+    if (h === 'Level #' && c < 0 && head.indexOf('Supervision') >= 0) { c = head.indexOf('Supervision'); v = +v ? 'Level ' + v : ''; }
+    if (c < 0) { skipped.push(h); return; }
+    if (formulas[c]) return; /* worked out by the sheet; leave it */
+    if (/^[=+@]/.test(v)) v = "'" + v;
+    sh.getRange(r, c + 1).setValue(h === 'Level #' && v !== '' ? Number(v) : v);
+  });
+  if (kind === 's' && row && row.Supply) outId = String(row.Supply);
+  CacheService.getScriptCache().remove('pd:n');
+  return { id: outId, skipped: skipped };
 }

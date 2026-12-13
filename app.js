@@ -1,4 +1,5 @@
-/* Activity Planner v1.0 (2026-12-12): the Craft & Activity Planner as a year timeline + library.
+/* Activity Planner v1.1 (2026-12-12): library, lessons and supplies can be edited right on the site.
+   v1.0 (2026-12-12): the Craft & Activity Planner as a year timeline + library.
    Built on Timeline Builder v1.3 (drag, stretch, park, undo/redo, shared rooms) and styled like the Lesson Planner.
    Library is read live from the planner sheet through connect/planner-connect.gs (no child or family information).
    Plans save in this browser, and to the Activity Planner - Plans sheet when config.js has an api link. */
@@ -109,7 +110,7 @@ function flush(){var ids=Object.keys(dirty);dirty={};if(!ids.length)return;
   Promise.all(ids.map(function(id){var tl=DB.timelines.filter(function(t){return t.id===id})[0];if(!tl)return null;
     return tl.shared?remote('roomSave',[tl.shared,DB.me.code,DB.me.name||'',tl]):remote('saveTimeline',[DB.me.code,tl])}))
   .then(function(){saved('Saved to the sheet')},function(e){saved('Saved here only ('+e.message+')');ids.forEach(function(i){dirty[i]=1})})}
-function savePrefs(){persist();if(api())remote('savePrefs',[DB.me.code,DB.me.name||'',{plannerUrl:DB.prefs.plannerUrl||'',templates:DB.templates,rooms:DB.rooms,have:DB.prefs.have||null,formUrl:DB.prefs.formUrl||''}]).catch(function(){})}
+function savePrefs(){persist();if(api())remote('savePrefs',[DB.me.code,DB.me.name||'',{plannerUrl:DB.prefs.plannerUrl||'',templates:DB.templates,rooms:DB.rooms,have:DB.prefs.have||null,formUrl:DB.prefs.formUrl||'',libEd:edShare()}]).catch(function(){})}
 function remote(fn,args){var u=api();if(!u)return Promise.reject(new Error('No sheet connected'));
   return fetch(u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:fn,args:args||[]})})
   .then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.error||'Request failed');return j.result})}
@@ -117,8 +118,9 @@ function pullAll(){if(!api())return Promise.resolve();saved('Getting your plans�
   return remote('pull',[DB.me.code]).then(function(d){
     var byId={};DB.timelines.forEach(function(t){byId[t.id]=t});
     (d.timelines||[]).forEach(function(t){var m=byId[t.id];if(!m||(t.updated||'')>(m.updated||'')){if(m)DB.timelines.splice(DB.timelines.indexOf(m),1,t);else DB.timelines.push(t)}});
-    if(d.prefs){if(d.prefs.templates&&d.prefs.templates.length>=DB.templates.length)DB.templates=d.prefs.templates;if(d.prefs.rooms)mergeRooms(d.prefs.rooms);if(d.prefs.plannerUrl)DB.prefs.plannerUrl=d.prefs.plannerUrl;if(d.prefs.have)DB.prefs.have=d.prefs.have;if(d.prefs.formUrl)DB.prefs.formUrl=d.prefs.formUrl}
+    if(d.prefs){if(d.prefs.templates&&d.prefs.templates.length>=DB.templates.length)DB.templates=d.prefs.templates;if(d.prefs.rooms)mergeRooms(d.prefs.rooms);if(d.prefs.plannerUrl)DB.prefs.plannerUrl=d.prefs.plannerUrl;if(d.prefs.have)DB.prefs.have=d.prefs.have;if(d.prefs.formUrl)DB.prefs.formUrl=d.prefs.formUrl;if(d.prefs.libEd&&!Object.keys(ED().pend).length){var le=d.prefs.libEd;le.pend={};DB.libEd=le;relib()}}
     if(d.name&&!DB.me.name)DB.me.name=d.name;persist();saved('Up to date')},function(e){saved('Offline: saved in this browser')})}
+function edShare(){var e=ED(),o={};['a','l','s','hide'].forEach(function(k){o[k]=e[k]});return o}
 function mergeRooms(list){list.forEach(function(r){if(!DB.rooms.some(function(x){return x.join===r.join}))DB.rooms.push(r)})}
 
 /* ---------------- planner library: live from the Craft & Activity Planner sheet ---------------- */
@@ -135,7 +137,7 @@ function splitList(s){if(Array.isArray(s))return s;return String(s||'').split(/\
 function tbl(rows){if(!rows||!rows.length)return [];var h=rows[0].map(function(x){return String(x).trim()});return rows.slice(1).map(function(r){var o={};h.forEach(function(k,i){if(k)o[k]=r[i]==null?'':String(r[i])});return o})}
 function ageRange(s){s=String(s||'').replace(/–|—/g,'-');var m=s.match(/(\d+)\s*-\s*(\d+)/);if(m)return [+m[1],+m[2]];m=s.match(/(\d+)/);return m?[+m[1],99]:[0,99]}
 function lvlNum(s){var m=String(s||'').match(/Level\s*(\d)/i);return m?+m[1]:0}
-function normLib(d,src){
+function normLib0(d,src){
   var sup=(d.supplies||[]).map(function(s){return {name:s.Supply||s.name||'',cat:s.Category||s.cat||'Other',sheetHave:/^(true|yes|x|✓)$/i.test(String(s['Have it?']||'')),age:s['Starting age']||s.age||'',sup:s.Supervision||s.sup||'',level:lvlNum(s['Level #']?'Level '+s['Level #']:(s.level||s.Supervision||s.sup)),hazards:s['Main hazards']||s.hazards||''}}).filter(function(s){return s.name});
   var supBy={};sup.forEach(function(s){supBy[s.name.toLowerCase()]=s});
   var acts=(d.activities||[]).map(function(a){var r=ageRange(a.Ages||a.ages),sp=splitList(a['Supplies Needed']||a.supplies);
@@ -153,7 +155,7 @@ function rawFromSheet(r){return {updated:r.updated,activities:tbl(r.activities),
 function loadLib(fresh){if(LIBP&&!fresh)return LIBP;
   if(!LIB){var c=lsGet(LIBKEY,null);if(c&&c.activities){LIB=normLib(c,'saved')}}
   LIBP=(api()?fetch(api()+'?fn=data'+(fresh?'&fresh=1':''),{redirect:'follow'}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.error||'No data');
-      var raw=rawFromSheet(j.result);lsSet(LIBKEY,raw);LIB=normLib(raw,'sheet');return LIB}):Promise.reject(new Error('no sheet')))
+      var raw=rawFromSheet(j.result);lsSet(LIBKEY,raw);dropSent(j.result.updated);LIB=normLib(raw,'sheet');return LIB}):Promise.reject(new Error('no sheet')))
     .catch(function(){if(LIB)return LIB;
       return Promise.all([fetch(RECIPES+'data/activities.json').then(function(r){return r.json()}),fetch(RECIPES+'data/supplies.json').then(function(r){return r.json()})])
         .then(function(x){LIB=normLib({activities:x[0],supplies:x[1]},'starter');return LIB}).catch(function(){LIB=normLib({},'none');return LIB})});
@@ -161,7 +163,141 @@ function loadLib(fresh){if(LIBP&&!fresh)return LIBP;
 function libNote(){if(!LIB)return '';if(LIB.src==='sheet')return 'Live from your Craft & Activity Planner sheet';
   if(LIB.src==='saved')return 'From the last copy of your planner sheet on this device';
   return 'Starter list (activities and supplies only). Connect the planner sheet in Settings for SEL / EF tags, lessons, safety and survey counts.'}
-function actBy(id){if(!LIB)return null;for(var i=0;i<LIB.acts.length;i++)if(LIB.acts[i].id===String(id))return LIB.acts[i];return null}
+function actBy(id){if(!LIB)return null;var A=LIB.allActs||LIB.acts;for(var i=0;i<A.length;i++)if(A[i].id===String(id))return A[i];return null}
+/* ---------------- editing the library on the site (v1.1) ----------------
+   Every change saves in this browser right away. When the planner sheet is connected and this device has
+   the editor code (Settings), it is also written into the Craft & Activity Planner sheet itself.
+   Hiding only hides on the site; nothing is deleted from the sheet. */
+var AFD=[['name','Name','Activity'],['section','Section','Section'],['ages','Ages','Ages'],['time','Time','Time'],['group','Group size','Group size'],['cost','Cost','Cost'],['ability','Ability','Ability'],
+  ['supplies','Supplies','Supplies Needed',1],['sel','SEL (CASEL 5)','SEL (CASEL 5)',1],['ef','Executive function skills','Executive Function',1],['codes','Ohio SEL standards','Ohio SEL (K-2)',1],['lessons','Linked lessons','Linked lesson IDs',1],
+  ['instructions','How to do it','Instructions',0,1],['adapt','Adaptations','Adaptations',0,1],['challenge','Challenge','Challenge',0,1],['safety','Safety / notes','Safety / notes',0,1]];
+var LFD=[['title','Title','Lesson / Resource'],['link','Link','Link'],['type','Type','Type'],['band','Grade band','Grade band'],['theme','Month · theme','Month · Theme'],['subject','Subject / content','Subject / Content'],['source','Source','Source'],
+  ['sel','SEL (CASEL 5)','SEL (CASEL 5)',1],['ef','Executive function skills','Executive Function',1],['codes','Ohio SEL standards','Ohio SEL (K-2)',1]];
+var SFD=[['name','Supply','Supply'],['cat','Category','Category'],['age','Starting age','Starting age'],['level','Supervision level','Level #'],['hazards','Main hazards','Main hazards',0,1]];
+var FDS={a:AFD,l:LFD,s:SFD},KNAME={a:'activity',l:'lesson',s:'supply'},TKEY={a:'name',l:'title',s:'name'};
+var EDF=null,LIBRAW=null,libT=null,libBusy=false,reT=null;
+function ED(){var e=DB.libEd||(DB.libEd={});['a','l','s'].forEach(function(k){e[k]=e[k]||{}});e.hide=e.hide||{};['a','l','s'].forEach(function(k){e.hide[k]=e.hide[k]||{}});e.pend=e.pend||{};return e}
+function edKey(){return DB.prefs.edKey||''}
+function canSheet(){return !!(api()&&edKey())}
+function where(){return canSheet()?'to your planner sheet':api()?'to your account (add the editor code in Settings to change the sheet too)':'in this browser (connect the sheet in Settings to save to it)'}
+function normLib(d,src){LIBRAW={d:d,src:src};return applyEd(normLib0(d,src))}
+function relib(){if(LIBRAW)LIB=normLib(LIBRAW.d,LIBRAW.src)}
+function blankOf(k){if(k==='a')return {name:'New activity',section:'Other',supplies:[],ages:'',lo:0,hi:99,ability:'',time:'',group:'',cost:'',instructions:'',adapt:'',challenge:'',safety:'',level:0,risky:'',sel:[],ef:[],codes:[],lessons:[],rating:'',again:''};
+  if(k==='l')return {title:'New lesson',source:'',type:'',subject:'',band:'',theme:'',link:'',sel:[],codes:[],ef:[],acts:''};
+  return {name:'New supply',cat:'Other',sheetHave:false,age:'',sup:'',level:0,hazards:''}}
+function mergeInto(x,o,k){FDS[k].forEach(function(f){var n=f[0];if(!(n in o))return;var v=o[n];x[n]=f[3]?(Array.isArray(v)?v.slice():splitList(v)):(n==='level'?(+v||0):String(v==null?'':v))})}
+function applyEd(L){var e=ED();
+  L.sup.forEach(function(s){s._k=s.name.toLowerCase()});
+  Object.keys(e.s).forEach(function(key){var o=e.s[key],s=L.supBy[key]||(o._was&&L.supBy[o._was]);if(!s){s=blankOf('s');L.sup.push(s)}s._k=key;mergeInto(s,o,'s')});
+  L.allSup=L.sup;L.supBy={};L.sup.forEach(function(s){L.supBy[s.name.toLowerCase()]=s});L.sup=L.allSup.filter(function(s){return !e.hide.s[s._k]});
+  var by={};L.acts.forEach(function(a){by[a.id]=a});
+  Object.keys(e.a).forEach(function(id){var o=e.a[id],a=by[id]||(o._was&&by[o._was]);if(!a){a=blankOf('a');L.acts.push(a)}a.id=id;by[id]=a;mergeInto(a,o,'a');
+    if('ages' in o){var r=ageRange(a.ages);a.lo=r[0];a.hi=r[1]}
+  });
+  var es={};Object.keys(e.s).forEach(function(k){var s=L.allSup.filter(function(x){return x._k===k})[0];if(s)es[s.name.toLowerCase()]=1});
+  L.acts.forEach(function(a){var o=e.a[a.id];if((o&&'supplies' in o)||a.supplies.some(function(x){return es[x.toLowerCase()]}))a.level=a.supplies.reduce(function(m,x){var s=L.supBy[x.toLowerCase()];return Math.max(m,s?s.level:0)},0)});
+  L.allActs=L.acts;L.acts=L.allActs.filter(function(a){return !e.hide.a[a.id]});
+  var lb={};L.less.forEach(function(l){lb[l.id]=l});
+  Object.keys(e.l).forEach(function(id){var o=e.l[id],l=lb[id]||(o._was&&lb[o._was]);if(!l){l=blankOf('l');L.less.push(l)}l.id=id;lb[id]=l;mergeInto(l,o,'l')});
+  L.allLess=L.less;L.lessBy=lb;L.less=L.allLess.filter(function(l){return !e.hide.l[l.id]});
+  return L}
+function itemOf(k,id){if(!LIB)return null;if(k==='a')return actBy(id);if(k==='l')return LIB.lessBy[id]||null;
+  for(var i=0;i<LIB.allSup.length;i++)if(LIB.allSup[i]._k===id)return LIB.allSup[i];return null}
+/* drop overrides the sheet already has (sent before this copy of the sheet was read) */
+function dropSent(updated){var e=ED(),ch=false;['a','l','s'].forEach(function(k){Object.keys(e[k]).forEach(function(id){var o=e[k][id];if(o._sent&&!e.pend[k+':'+id]&&updated&&o._sentAt<updated){delete e[k][id];ch=true}})});if(ch)persist()}
+function setEd(k,id,f,v,quiet){var e=ED(),o=e[k][id]||(e[k][id]={});o[f]=v;delete o._sent;e.pend[k+':'+id]=1;persist();if(!quiet){relib();queueLib()}}
+function newItem(k,pre){var e=ED(),id='n'+uid().slice(-8),o={_new:1},x=blankOf(k);if(pre)Object.keys(pre).forEach(function(p){x[p]=pre[p]});
+  FDS[k].forEach(function(f){o[f[0]]=x[f[0]]});e[k][id]=o;e.pend[k+':'+id]=1;persist();relib();queueLib();return id}
+function setHide(k,id,on){var e=ED();if(on)e.hide[k][id]=1;else delete e.hide[k][id];persist();relib();savePrefs();saved(api()?'Saved to your account':'Saved in this browser')}
+function hideWithUndo(k,id){var x=itemOf(k,id),t=x?(x[TKEY[k]]||''):'';setHide(k,id,true);if(EDF&&EDF.id===id)closeFloat();reView();
+  var tt=$('toast');tt.innerHTML='<span>Hid "'+esc(t)+'" from the site. It is still in your sheet.</span><button type="button">Undo</button>';tt.className='show';
+  tt.querySelector('button').onclick=function(){setHide(k,id,false);tt.className='';reView()};clearTimeout(toastT);toastT=setTimeout(function(){tt.className=''},6000)}
+function reView(){if(VIEW.v==='library')renderLibrary();else if(VIEW.v==='supplies')renderSupplies()}
+function reViewSoon(){clearTimeout(reT);reT=setTimeout(reView,500)}
+/* rename a supply everywhere it is used, so activities keep pointing at it */
+function renameSupply(oldN,newN){if(!oldN||!newN||oldN.toLowerCase()===newN.toLowerCase())return;var lo=oldN.toLowerCase(),n=0;
+  LIB.allActs.forEach(function(a){if(a.supplies.some(function(s){return s.toLowerCase()===lo})){setEd('a',a.id,'supplies',a.supplies.map(function(s){return s.toLowerCase()===lo?newN:s}),true);n++}});
+  if(DB.prefs.have)DB.prefs.have=DB.prefs.have.map(function(s){return s.toLowerCase()===lo?newN:s});relib();queueLib()}
+function remapId(k,oldId,newId){var e=ED();if(oldId===newId)return;var o=e[k][oldId];if(!o)return;o._was=oldId;e[k][newId]=o;delete e[k][oldId];
+  if(e.hide[k][oldId]){e.hide[k][newId]=1;delete e.hide[k][oldId]}if(e.pend[k+':'+oldId]){e.pend[k+':'+newId]=1;delete e.pend[k+':'+oldId]}
+  if(k==='a')DB.timelines.forEach(function(t){var ch=false;t.blocks.concat(t.parked||[]).forEach(function(b){if(b.act===oldId){b.act=newId;ch=true}});if(ch)touch(t)});
+  if(k==='l')Object.keys(e.a).forEach(function(id){var a=e.a[id];if(Array.isArray(a.lessons)&&a.lessons.indexOf(oldId)>=0)a.lessons=a.lessons.map(function(x){return x===oldId?newId:x})});
+  if(EDF&&EDF.k===k&&EDF.id===oldId)EDF.id=newId;persist();relib()}
+function queueLib(){saved(canSheet()?'Saving…':'Saved '+(api()?'to your account':'in this browser'));clearTimeout(libT);libT=setTimeout(flushLib,1200)}
+function flushLib(){if(api())savePrefs();if(!canSheet()||libBusy)return;var e=ED(),ks=Object.keys(e.pend);
+  if(!ks.length){saved('Saved to your planner sheet');LIBP=null;loadLib(true).then(reViewSoon);return}
+  libBusy=true;saved('Saving to your planner sheet…');var k0=ks[0],k=k0[0],id=k0.slice(2),o=e[k][id];delete e.pend[k0];
+  if(!o){libBusy=false;return flushLib()}
+  var row={},at=new Date().toISOString();FDS[k].forEach(function(f){if(f[0] in o){var v=o[f[0]];row[f[2]]=Array.isArray(v)?v.join(', '):String(v==null?'':v)}});
+  remote('libSave',[edKey(),k,o._new?'':id,row]).then(function(r){o._new=0;o._sent=1;o._sentAt=at;
+      var nid=r&&r.id!=null?String(r.id):id;if(k==='s')nid=nid.toLowerCase();if(nid&&nid!==id)remapId(k,id,nid);persist();
+      if(r&&r.skipped&&r.skipped.length)toast('Saved. Your sheet has no '+r.skipped.join(', ')+' column, so that part stays on the site.');
+      libBusy=false;flushLib()},
+    function(err){e.pend[k0]=1;persist();libBusy=false;saved('Saved here only: '+err.message)})}
+
+/* ---- the edit box (floats, drags, shrinks; every change saves as you go) ---- */
+function sugg(k,f){if(!LIB)return [];var A=LIB.allActs,L=LIB.allLess;
+  if(f==='supplies')return uniq(LIB.allSup.map(function(s){return s.name}).concat([].concat.apply([],A.map(function(a){return a.supplies}))));
+  if(f==='ef')return uniq([].concat.apply([],A.map(function(a){return a.ef}).concat(L.map(function(l){return l.ef}))).concat(LIB.skills.filter(function(s){return CASEL.indexOf(s.skill)<0}).map(function(s){return s.skill})));
+  if(f==='codes')return uniq([].concat.apply([],A.map(function(a){return a.codes}).concat(L.map(function(l){return l.codes}))));
+  if(f==='lessons')return L.map(function(l){return l.id+' · '+l.title});
+  if(f==='section')return uniq(A.map(function(a){return a.section}));if(f==='cat')return uniq(LIB.allSup.map(function(s){return s.cat}));
+  if(f==='type')return uniq(L.map(function(l){return l.type}));if(f==='band')return uniq(L.map(function(l){return l.band}));if(f==='source')return uniq(L.map(function(l){return l.source}));
+  if(f==='time')return uniq(A.map(function(a){return a.time}));if(f==='group')return uniq(A.map(function(a){return a.group}));if(f==='cost')return uniq(A.map(function(a){return a.cost}));return []}
+function dl(id,list){return '<datalist id="'+id+'">'+list.map(function(x){return '<option value="'+esc(x)+'">'}).join('')+'</datalist>'}
+function edBody(k,x){var h='',shorts='',e=ED();
+  FDS[k].forEach(function(f){var n=f[0],lab=f[1],v=x[n],di='dl-'+n;
+    if(n===TKEY[k])h+='<label>'+lab+'</label><input data-ef="'+n+'" value="'+esc(v)+'">';
+    else if(n==='sel')h+='<label>'+lab+'</label><div class="tg">'+CASEL.map(function(c){return '<button data-tog="'+esc(c)+'" class="'+(v.indexOf(c)>=0?'on':'')+'">'+esc(c)+'</button>'}).join('')+'</div>';
+    else if(f[3]){var lbl=function(i){if(n!=='lessons')return i;var l=LIB.lessBy[i];return l?l.title:i};
+      h+='<label>'+lab+' <span class="meta">('+v.length+')</span></label><div class="tg">'+v.map(function(i,j){return '<span class="chip'+(n==='supplies'?' sel':'')+'">'+esc(lbl(i))+'<button data-lrm="'+n+'|'+j+'" aria-label="Remove '+esc(lbl(i))+'">×</button></span>'}).join('')+(v.length?'':'<span class="meta">None yet</span>')+'</div>'+
+        '<input data-ladd="'+n+'" list="'+di+'" placeholder="'+(n==='lessons'?'Add a lesson: type its name or ID':'Add one: type, then Enter')+'">'+dl(di,sugg(k,n))}
+    else if(n==='level')shorts+='<div><label>'+lab+'</label><select data-ef="level">'+[0,1,2,3,4].map(function(i){return '<option value="'+i+'"'+((+v||0)===i?' selected':'')+'>'+(i?'Level '+i+': '+LEVELS[i-1][1]:'Not rated')+'</option>'}).join('')+'</select></div>';
+    else if(f[4])h+='<label>'+lab+'</label><textarea data-ef="'+n+'" rows="3">'+esc(v)+'</textarea>';
+    else{var s=sugg(k,n);shorts+='<div><label>'+lab+'</label><input data-ef="'+n+'" value="'+esc(v)+'"'+(s.length?' list="'+di+'"':'')+'>'+(s.length?dl(di,s):'')+'</div>'}
+    if(n===TKEY[k]&&shorts==='')h+='%SHORTS%'});
+  h=h.replace('%SHORTS%','<div class="edgrid">'+shorts+'</div>');
+  var hid=!!e.hide[k][k==='s'?x._k:x.id];
+  return h+'<p class="meta" style="margin:10px 0 0">Saves as you type, '+esc(where())+'.</p>'+
+    '<div class="bar" style="margin-top:8px">'+(k==='a'?'<button data-eplan>Add to a plan</button>':'')+(k==='l'&&x.link?'<a class="hbtn2" href="'+esc(x.link)+'" target="_blank" rel="noopener">Open it</a>':'')+
+    '<button class="link" data-ehide>'+(hid?'Show it on the site again':'Hide from the site')+'</button></div>'}
+function edFloat(k,id){var x=itemOf(k,id);if(!x)return;var keepSmall=$('float')&&$('float').classList.contains('small')&&EDF&&EDF.id===id,sc=0,f0=$('float');if(f0){var fb0=f0.querySelector('.fb');sc=fb0?fb0.scrollTop:0;f0.remove()}
+  EDIT=null;EDF={k:k,id:id};var f=document.createElement('div');f.className='float ed'+(keepSmall?' small':'');f.id='float';
+  f.innerHTML='<div class="fh"><b>'+esc(x[TKEY[k]]||'Untitled')+'</b><button data-sm>'+(keepSmall?'Grow':'Shrink')+'</button><button data-cl aria-label="Close">×</button></div><div class="fb">'+edBody(k,x)+'</div>';
+  document.body.appendChild(f);var fb=f.querySelector('.fb');fb.scrollTop=sc;
+  var p=FPOS||{x:Math.max(8,innerWidth-f.offsetWidth-16),y:Math.max(130,innerHeight-f.offsetHeight-16)};f.style.left=Math.min(Math.max(0,p.x),innerWidth-60)+'px';f.style.top=Math.min(Math.max(8,p.y),innerHeight-50)+'px';
+  f.querySelector('.fh').addEventListener('pointerdown',function(e){if(e.target.closest('button'))return;e.preventDefault();var sx=e.clientX-f.offsetLeft,sy=e.clientY-f.offsetTop;
+    function mv(ev){f.style.left=(ev.clientX-sx)+'px';f.style.top=Math.max(0,ev.clientY-sy)+'px'}function up(){window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);FPOS={x:f.offsetLeft,y:f.offsetTop}}
+    window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up)});
+  f.querySelector('[data-sm]').onclick=function(){f.classList.toggle('small');this.textContent=f.classList.contains('small')?'Grow':'Shrink'};
+  f.querySelector('[data-cl]').onclick=closeFloat;
+  function cur(){return EDF?EDF.id:id}
+  function again(focusSel){edFloat(k,cur());if(focusSel){var el=$('float').querySelector(focusSel);if(el)el.focus()}}
+  [].forEach.call(f.querySelectorAll('[data-ef]'),function(el){var n=el.dataset.ef,t=null,old=x[n];
+    function commit(){clearTimeout(t);var v=el.value;if(n===TKEY[k]&&!v.trim())return;if(String(v)===String(itemOf(k,cur())?itemOf(k,cur())[n]:''))return;
+      setEd(k,cur(),n,n==='level'?+v:v);if(n===TKEY[k])f.querySelector('.fh b').textContent=v;
+      if(k==='s'&&n==='name'&&old&&v.trim()&&old!==v.trim()){renameSupply(old,v.trim());old=v.trim()}reViewSoon()}
+    el.addEventListener(el.tagName==='SELECT'?'change':'input',function(){clearTimeout(t);t=setTimeout(commit,el.tagName==='SELECT'?0:500)});
+    el.addEventListener('blur',commit)});
+  [].forEach.call(f.querySelectorAll('[data-tog]'),function(b){b.onclick=function(){var it=itemOf(k,cur()),c=b.dataset.tog,v=it.sel.slice(),i=v.indexOf(c);if(i>=0)v.splice(i,1);else v.push(c);setEd(k,cur(),'sel',v);reViewSoon();again()}});
+  [].forEach.call(f.querySelectorAll('[data-lrm]'),function(b){b.onclick=function(){var p=b.dataset.lrm.split('|'),it=itemOf(k,cur()),v=it[p[0]].slice();v.splice(+p[1],1);setEd(k,cur(),p[0],v);reViewSoon();again()}});
+  [].forEach.call(f.querySelectorAll('[data-ladd]'),function(el){var n=el.dataset.ladd;
+    function add(){var v=el.value.trim();if(!v)return;if(n==='lessons'){var m=v.split(' · ')[0].trim(),hit=LIB.allLess.filter(function(l){return l.id===m||l.title.toLowerCase()===v.toLowerCase()})[0];if(!hit){toast('No lesson with that name or ID');return}v=hit.id}
+      var it=itemOf(k,cur()),list=it[n].slice();if(list.some(function(s){return s.toLowerCase()===v.toLowerCase()})){el.value='';return}list.push(v);setEd(k,cur(),n,list);reViewSoon();again('[data-ladd="'+n+'"]')}
+    el.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add()}});
+    el.addEventListener('input',function(e){if(!e.inputType||e.inputType==='insertReplacementText')add()})});
+  var hb=f.querySelector('[data-ehide]');hb.onclick=function(){var key=k==='s'?itemOf(k,cur())._k:cur();if(ED().hide[k][key]){setHide(k,key,false);reView();again()}else hideWithUndo(k,key)};
+  var pb=f.querySelector('[data-eplan]');if(pb)pb.onclick=function(){var a=itemOf(k,cur());closeFloat();addToPlanBox(a)}}
+function wireEdits(m){
+  [].forEach.call(m.querySelectorAll('[data-ren]'),function(el){el.title='Tap to rename';el.addEventListener('click',function(e){e.preventDefault();var p=el.dataset.ren.split('|');
+    startInline(el,function(v){setEd(p[0],p[1],TKEY[p[0]],v);toast('Renamed to "'+v+'"');reViewSoon()})})});
+  [].forEach.call(m.querySelectorAll('[data-hide]'),function(b){b.onclick=function(e){e.stopPropagation();var p=b.dataset.hide.split('|');hideWithUndo(p[0],p[1])}});
+  [].forEach.call(m.querySelectorAll('[data-unhide]'),function(b){b.onclick=function(){var p=b.dataset.unhide.split('|');setHide(p[0],p[1],false);toast('Showing it on the site again');reView()}});
+  [].forEach.call(m.querySelectorAll('[data-edit]'),function(b){b.onclick=function(e){e.stopPropagation();var p=b.dataset.edit.split('|');edFloat(p[0],p[1])}});
+  [].forEach.call(m.querySelectorAll('[data-new]'),function(b){b.onclick=function(e){e.stopPropagation();var k=b.dataset.new,pre=b.dataset.cat?{cat:b.dataset.cat}:null;var id=newItem(k,pre);reView();edFloat(k,id);
+    var i=$('float').querySelector('[data-ef="'+TKEY[k]+'"]');if(i){i.focus();i.select()}}})}
+function hiddenCount(k){var e=ED();return Object.keys(e.hide[k]).length}
+
 /* supplies on hand: kept per person (and synced with plans); starts from the sheet's Have it? column */
 function haveSet(){if(!DB.prefs.have){DB.prefs.have=LIB?LIB.sup.filter(function(s){return s.sheetHave}).map(function(s){return s.name}):[]}var o={};DB.prefs.have.forEach(function(n){o[n.toLowerCase()]=1});return o}
 function missing(a){var h=haveSet();return a.supplies.filter(function(s){return !h[s.toLowerCase()]})}
@@ -509,7 +645,7 @@ function laneDrag(e,row,l){e.preventDefault();row._to=null;var rows=[].slice.cal
 
 /* ---------------- floating edit box ---------------- */
 var EDIT=null,FPOS=null;
-function closeFloat(){var f=$('float');if(f)f.remove();var was=EDIT;EDIT=null;if(was&&TL&&VIEW.v==='tl'){var el=document.querySelector('.blk.sel');if(el)el.classList.remove('sel')}}
+function closeFloat(){var f=$('float');if(f)f.remove();EDF=null;var was=EDIT;EDIT=null;if(was&&TL&&VIEW.v==='tl'){var el=document.querySelector('.blk.sel');if(el)el.classList.remove('sel')}}
 function refreshFloat(){if(EDIT)openFloat(EDIT,true)}
 function openFloat(id,keep){var b=blockById(id);if(!b)return closeFloat();var prevSmall=$('float')&&$('float').classList.contains('small');var f0=$('float');if(f0)f0.remove();EDIT=id;
   [].forEach.call(document.querySelectorAll('.blk'),function(x){x.classList.toggle('sel',x.dataset.b===id)});
@@ -694,10 +830,12 @@ function opts(list,cur,any){return '<option value="">'+esc(any)+'</option>'+list
 function uniq(arr){var s={},o=[];arr.forEach(function(x){if(x&&!s[x]){s[x]=1;o.push(x)}});return o.sort()}
 function drawLibrary(){var m=$('main');m.innerHTML='<p class="meta">Loading your library…</p>';loadLib().then(renderLibrary)}
 function renderLibrary(){var m=$('main'),h='<div class="bar"><h2 class="grow" style="font-size:24px">Library</h2><span class="meta">'+esc(libNote())+'</span></div>'+
+  '<p class="meta tip">Tap a name to rename it, Edit to change anything else, × to hide it. Changes save '+esc(where())+'.</p>'+
   sub([['acts','Activities ('+LIB.acts.length+')'],['less','Lessons & resources ('+LIB.less.length+')'],['skills','Find by skill']],LF.tab,'ltab');
   if(LF.tab==='acts')h+=libActs();else if(LF.tab==='less')h+=libLess();else h+=libSkills();
   m.innerHTML=h;wireGo(m);
-  [].forEach.call(m.querySelectorAll('[data-ltab]'),function(b){b.onclick=function(){LF.tab=b.dataset.ltab;LF.n=60;renderLibrary()}});
+  [].forEach.call(m.querySelectorAll('[data-ltab]'),function(b){b.onclick=function(){LF.tab=b.dataset.ltab;LF.n=60;LF.hid=false;renderLibrary()}});
+  [].forEach.call(m.querySelectorAll('[data-lhid]'),function(b){b.onclick=function(){LF.hid=!LF.hid;renderLibrary()}});wireEdits(m);
   [].forEach.call(m.querySelectorAll('[data-f]'),function(el){el.addEventListener(el.tagName==='INPUT'&&el.type==='search'?'input':'change',function(){var k=el.dataset.f;LF[k]=el.type==='number'?el.value:el.value;LF.n=60;
     clearTimeout(el._t);el._t=setTimeout(function(){var pos=el.selectionStart;renderLibrary();var x=m.querySelector('[data-f="'+k+'"]');if(x&&x.type==='search'){x.focus();try{x.setSelectionRange(pos,pos)}catch(e){}}},el.type==='search'?250:0)})});
   var more=$('libMore');if(more)more.onclick=function(){LF.n+=60;renderLibrary()};
@@ -707,7 +845,8 @@ function renderLibrary(){var m=$('main'),h='<div class="bar"><h2 class="grow" st
   [].forEach.call(m.querySelectorAll('[data-lacts]'),function(b){b.onclick=function(){lessonActsBox(LIB.lessBy[b.dataset.lacts])}});
   [].forEach.call(m.querySelectorAll('[data-skill]'),function(b){b.onclick=function(){var k=b.dataset.skill;LF.tab=b.dataset.to;LF.sel='';LF.ef='';LF.lsel='';
     if(b.dataset.to==='acts'){if(CASEL.indexOf(k)>=0)LF.sel=k;else LF.ef=k}else LF.lsel=k;renderLibrary()}})}
-function libActs(){var a=LIB.acts,q=LF.q.toLowerCase(),age=+LF.age||0;
+function libActs(){if(LF.hid){var hs=LIB.allActs.filter(function(x){return ED().hide.a[x.id]});return '<div class="sec filters"><b class="grow">Hidden activities</b>'+hidBar('a',1)+'</div><p class="meta">Hidden activities stay in your sheet. Show one again to put it back in the library.</p><div class="grid">'+hs.map(function(x){return hidCard('a',x)}).join('')+'</div>'+(hs.length?'':'<p class="empty">Nothing hidden.</p>')}
+  var a=LIB.acts,q=LF.q.toLowerCase(),age=+LF.age||0;
   var list=a.filter(function(x){if(LF.section&&x.section!==LF.section)return false;if(LF.sel&&x.sel.indexOf(LF.sel)<0)return false;if(LF.ef&&x.ef.indexOf(LF.ef)<0)return false;
     if(age&&(x.lo>age||x.hi<age))return false;if(+LF.lvl<4&&x.level>+LF.lvl)return false;if(LF.make!=='all'&&missing(x).length>+LF.make)return false;
     if(q&&(x.name+' '+x.section+' '+x.supplies.join(' ')+' '+x.sel.join(' ')+' '+x.ef.join(' ')+' '+x.instructions).toLowerCase().indexOf(q)<0)return false;return true}).sort(actRank);
@@ -717,35 +856,39 @@ function libActs(){var a=LIB.acts,q=LF.q.toLowerCase(),age=+LF.age||0;
    '<select data-f="ef">'+opts(uniq([].concat.apply([],a.map(function(x){return x.ef}))),LF.ef,'Any EF skill')+'</select>'+
    '<label class="meta">Age <input type="number" data-f="age" min="2" max="21" value="'+esc(LF.age)+'" style="width:70px" placeholder="any"></label>'+
    '<select data-f="lvl">'+[[4,'Any supervision'],[1,'Level 1 or less'],[2,'Level 2 or less'],[3,'Level 3 or less']].map(function(o){return '<option value="'+o[0]+'"'+(+LF.lvl===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>'+
-   '<select data-f="make">'+[['all','Any supplies'],['0','I have everything'],['1','Missing 1 at most'],['2','Missing 2 at most']].map(function(o){return '<option value="'+o[0]+'"'+(LF.make===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select></div>'+
+   '<select data-f="make">'+[['all','Any supplies'],['0','I have everything'],['1','Missing 1 at most'],['2','Missing 2 at most']].map(function(o){return '<option value="'+o[0]+'"'+(LF.make===o[0]?' selected':'')+'>'+o[1]+'</option>'}).join('')+'</select>'+hidBar('a',0)+'</div>'+
    '<p class="meta">'+plural(list.length,'activity')+', fewest missing supplies first.</p><div class="grid">'+list.slice(0,LF.n).map(actCard).join('')+'</div>'+
    (list.length>LF.n?'<div class="bar" style="margin-top:12px"><button id="libMore">Show more</button></div>':'');
   return h}
 function actCard(a){var miss=missing(a);
-  return '<div class="card acard"><div class="ast" data-st="'+(miss.length?Math.min(3,miss.length):0)+'">'+(miss.length?miss.length+' missing':'Ready')+'</div><h3>'+esc(a.name)+'</h3>'+
+  return '<div class="card acard"><button class="hid" data-hide="a|'+esc(a.id)+'" title="Hide from the site" aria-label="Hide '+esc(a.name)+'">×</button><div class="ast" data-st="'+(miss.length?Math.min(3,miss.length):0)+'">'+(miss.length?miss.length+' missing':'Ready')+'</div><h3><span data-ren="a|'+esc(a.id)+'">'+esc(a.name)+'</span></h3>'+
    '<div class="meta">'+esc([a.section,'Ages '+a.ages,a.time].filter(Boolean).join(' · '))+'</div>'+
    '<div>'+a.sel.map(function(k){return '<span class="chip sel">'+esc(k)+'</span>'}).join('')+a.ef.slice(0,3).map(function(k){return '<span class="chip">'+esc(k)+'</span>'}).join('')+'</div>'+
    '<div class="meta" style="margin-top:4px">'+esc(lvlTxt(a.level))+(a.lessons.length?' · '+plural(a.lessons.length,'linked lesson'):'')+(a.rating?' · '+esc(a.rating)+' stars':'')+'</div>'+
-   '<div class="bar" style="margin:10px 0 0"><button class="alt" data-adet="'+a.id+'">Details</button><button data-aadd="'+a.id+'">Add to a plan</button></div></div>'}
+   '<div class="bar" style="margin:10px 0 0"><button class="alt" data-adet="'+a.id+'">Details</button><button data-edit="a|'+esc(a.id)+'">Edit</button><button data-aadd="'+a.id+'">Add to a plan</button></div></div>'}
+function hidCard(k,x){var id=k==='s'?x._k:x.id;return '<div class="card"><h3>'+esc(x[TKEY[k]])+'</h3><div class="meta">'+esc(k==='a'?[x.section,'Ages '+x.ages].join(' · '):k==='l'?[x.id,x.type].filter(Boolean).join(' · '):x.cat)+'</div><div class="bar" style="margin:10px 0 0"><button class="alt" data-unhide="'+k+'|'+esc(id)+'">Show it again</button><button data-edit="'+k+'|'+esc(id)+'">Edit</button></div></div>'}
+function hidBar(k,on){var n=hiddenCount(k);return '<button data-new="'+k+'" class="alt">+ New '+KNAME[k]+'</button>'+(n||on?'<button class="link" data-lhid>'+(on?'Back to the list':'Hidden ('+n+')')+'</button>':'')}
 function libLess(){var q=LF.q.toLowerCase(),L=LIB.less;
-  if(!L.length)return '<div class="sec"><h2>Lessons come from your planner sheet</h2><p>Connect the Craft & Activity Planner sheet in Settings to see your '+'Lessons & Resources tab here (Theme Lesson Planner lessons and TPT resources, tagged by SEL and EF skill).</p><button class="pri" id="goSet2" onclick="document.getElementById(\'setBtn\').click()">Open Settings</button></div>';
+  if(LF.hid){var hs=LIB.allLess.filter(function(x){return ED().hide.l[x.id]});return '<div class="sec filters"><b class="grow">Hidden lessons</b>'+hidBar('l',1)+'</div><div class="grid">'+hs.map(function(x){return hidCard('l',x)}).join('')+'</div>'+(hs.length?'':'<p class="empty">Nothing hidden.</p>')}
+  if(!L.length)return '<div class="sec"><div class="bar" style="float:right;margin:0">'+hidBar('l',0)+'</div><h2>Lessons come from your planner sheet</h2><p>Connect the Craft & Activity Planner sheet in Settings to see your '+'Lessons & Resources tab here (Theme Lesson Planner lessons and TPT resources, tagged by SEL and EF skill).</p><button class="pri" id="goSet2" onclick="document.getElementById(\'setBtn\').click()">Open Settings</button></div>';
   var list=L.filter(function(l){if(LF.ltype&&l.type!==LF.ltype)return false;if(LF.lband&&l.band!==LF.lband)return false;if(LF.lsel&&l.sel.indexOf(LF.lsel)<0&&l.ef.indexOf(LF.lsel)<0)return false;
     if(q&&(l.title+' '+l.type+' '+l.subject+' '+l.theme+' '+l.sel.join(' ')+' '+l.ef.join(' ')+' '+l.id).toLowerCase().indexOf(q)<0)return false;return true});
   return '<div class="sec filters"><input type="search" data-f="q" placeholder="Search lessons, themes, skills, IDs" value="'+esc(LF.q)+'" class="grow">'+
    '<select data-f="ltype">'+opts(uniq(L.map(function(l){return l.type})),LF.ltype,'All types')+'</select>'+
    '<select data-f="lband">'+opts(uniq(L.map(function(l){return l.band})),LF.lband,'All grade bands')+'</select>'+
-   '<select data-f="lsel">'+opts(CASEL.concat(uniq([].concat.apply([],L.map(function(l){return l.ef})))),LF.lsel,'Any skill')+'</select></div>'+
+   '<select data-f="lsel">'+opts(CASEL.concat(uniq([].concat.apply([],L.map(function(l){return l.ef})))),LF.lsel,'Any skill')+'</select>'+hidBar('l',0)+'</div>'+
    '<p class="meta">'+plural(list.length,'lesson')+'</p><div class="grid">'+list.slice(0,LF.n).map(function(l){var na=l.acts?l.acts.split('•').filter(function(x){return x.trim()}).length:0;
-     return '<div class="card"><div class="meta">'+esc(l.id+' · '+[l.type,l.band].filter(Boolean).join(' · '))+'</div><h3>'+(l.link?'<a class="rname" href="'+esc(l.link)+'" target="_blank" rel="noopener">'+esc(l.title)+'</a>':esc(l.title))+'</h3>'+
+     return '<div class="card lcard"><button class="hid" data-hide="l|'+esc(l.id)+'" title="Hide from the site" aria-label="Hide '+esc(l.title)+'">×</button><div class="meta">'+esc(l.id+' · '+[l.type,l.band].filter(Boolean).join(' · '))+'</div><h3><span data-ren="l|'+esc(l.id)+'">'+esc(l.title)+'</span></h3>'+
       (l.theme?'<div class="meta">'+esc(l.theme)+'</div>':'')+'<div>'+l.sel.map(function(k){return '<span class="chip sel">'+esc(k)+'</span>'}).join('')+l.ef.slice(0,3).map(function(k){return '<span class="chip">'+esc(k)+'</span>'}).join('')+'</div>'+
-      '<div class="bar" style="margin:10px 0 0"><button class="alt" data-lacts="'+esc(l.id)+'">Activities'+(na?' ('+na+' linked)':'')+'</button><button data-lsend="'+esc(l.id)+'">Send to Lesson Planner</button></div></div>'}).join('')+'</div>'+
+      '<div class="bar" style="margin:10px 0 0"><button class="alt" data-lacts="'+esc(l.id)+'">Activities'+(na?' ('+na+' linked)':'')+'</button>'+(l.link?'<a class="hbtn2" href="'+esc(l.link)+'" target="_blank" rel="noopener">Open</a>':'')+'<button data-edit="l|'+esc(l.id)+'">Edit</button><button data-lsend="'+esc(l.id)+'">Send to Lesson Planner</button></div></div>'}).join('')+'</div>'+
    (list.length>LF.n?'<div class="bar" style="margin-top:12px"><button id="libMore">Show more</button></div>':'')}
 function libSkills(){var sk=LIB.skills.length?LIB.skills:CASEL.map(function(k){return {skill:k,fw:'SEL (CASEL 5)',code:'',looks:''}});
   return '<div class="sec"><h2>Find by skill</h2><p class="meta">Pick a skill to see every activity or lesson that builds it.</p><table class="tbl"><tr><th>Skill</th><th>What it looks like</th><th>Activities</th><th>Lessons</th></tr>'+sk.map(function(s){
     var na=LIB.acts.filter(function(a){return a.sel.indexOf(s.skill)>=0||a.ef.indexOf(s.skill)>=0}).length,nl=LIB.less.filter(function(l){return l.sel.indexOf(s.skill)>=0||l.ef.indexOf(s.skill)>=0}).length;
     return '<tr><td><b>'+esc(s.skill)+'</b><div class="meta">'+esc(s.fw+(s.code?' · Ohio '+s.code:''))+'</div></td><td>'+esc(s.looks)+'</td><td><button class="link" data-skill="'+esc(s.skill)+'" data-to="acts">'+na+'</button></td><td><button class="link" data-skill="'+esc(s.skill)+'" data-to="less">'+nl+'</button></td></tr>'}).join('')+'</table></div>'}
 function actBox(a){if(!a)return;var o=overlay('<div class="bar" style="justify-content:space-between"><h2>'+esc(a.name)+'</h2><button data-x>Done</button></div><div id="abody">'+actDetails(a)+'</div>'+
-  '<div class="bar" style="margin-top:12px"><button class="pri" id="abAdd">Add to a plan</button>'+recipeLink(a)+'<button id="abLP">Send to Lesson Planner</button></div>');
+  '<div class="bar" style="margin-top:12px"><button class="pri" id="abAdd">Add to a plan</button><button id="abEd">Edit</button>'+recipeLink(a)+'<button id="abLP">Send to Lesson Planner</button></div>');
+  $('abEd').onclick=function(){o.remove();edFloat('a',a.id)};
   function re(){$('abody').innerHTML=actDetails(a);wireSup($('abody'),re)}wireSup($('abody'),re);
   $('abAdd').onclick=function(){o.remove();addToPlanBox(a)};$('abLP').onclick=function(){sendAct(a,'',null)}}
 function addToPlanBox(a){var mine=DB.timelines.filter(function(t){return t.kind==='act'||t.ages});
@@ -762,7 +905,7 @@ function lessonActsBox(l){var ids={};(l.acts||'').split('•').forEach(function(
   [].forEach.call(o.querySelectorAll('[data-adet]'),function(b){b.onclick=function(){o.remove();actBox(actBy(b.dataset.adet))}})}
 
 /* ---------------- Supplies & safety ---------------- */
-var SF={tab:'make',q:'',age:'',lvl:4,miss:'2',cat:''};
+var SF={tab:'make',q:'',age:'',lvl:4,miss:'2',cat:'',edit:false};
 function drawSupplies(){var m=$('main');m.innerHTML='<p class="meta">Loading supplies…</p>';loadLib().then(renderSupplies)}
 function renderSupplies(){var m=$('main'),h='<div class="bar"><h2 class="grow" style="font-size:24px">Supplies & safety</h2><span class="meta">'+esc(libNote())+'</span></div>'+
   sub([['make','What can I make'],['have','My supplies'],['safety','Safety lookup'],['levels','Supervision levels']],SF.tab,'stab');
@@ -772,6 +915,8 @@ function renderSupplies(){var m=$('main'),h='<div class="bar"><h2 class="grow" s
   [].forEach.call(m.querySelectorAll('[data-s]'),function(el){el.addEventListener(el.type==='search'?'input':'change',function(){var k=el.dataset.s;SF[k]=el.value;clearTimeout(el._t);
     el._t=setTimeout(function(){renderSupplies();var x=m.querySelector('[data-s="'+k+'"]');if(x&&x.type==='search'){x.focus();var n=x.value.length;try{x.setSelectionRange(n,n)}catch(e){}}},el.type==='search'?250:0)})});
   [].forEach.call(m.querySelectorAll('[data-adet]'),function(b){b.onclick=function(){actBox(actBy(b.dataset.adet))}});
+  wireEdits(m);var et=$('supEdit');if(et)et.onclick=function(){SF.edit=!SF.edit;renderSupplies()};
+  [].forEach.call(m.querySelectorAll('[data-lhid]'),function(b){b.onclick=function(){SF.hid=!SF.hid;renderSupplies()}});
   wireSup(m,renderSupplies);
   [].forEach.call(m.querySelectorAll('[data-buy]'),function(b){b.onclick=function(){setHave(b.dataset.buy,true);toast('Marked "'+b.dataset.buy+'" as on hand');renderSupplies()}});
   var rs=$('haveReset');if(rs)rs.onclick=function(){var before=DB.prefs.have.slice();DB.prefs.have=null;haveSet();savePrefs();renderSupplies();
@@ -788,12 +933,14 @@ function supMake(){var age=+SF.age||0,lim=SF.miss==='any'?99:+SF.miss;
    '<span class="meta">'+plural(Object.keys(haveSet()).length,'supply')+' on hand. <button class="link" data-stab="have">Update</button></span></div>'+
    (buy.length?'<div class="sec"><h2>Buy next</h2><p class="meta">Each of these is the only thing missing for the activities shown. Tap one when you have it.</p><div>'+buy.map(function(s){return '<button class="sup" data-buy="'+esc(s)+'">'+esc(s)+' <b>+'+need[s]+'</b></button>'}).join('')+'</div></div>':'')+
    '<p class="meta">'+plural(list.length,'activity')+'</p><div class="grid">'+list.slice(0,90).map(actCard).join('')+'</div>'}
-function supHave(){var h=haveSet(),by={},cats=[];LIB.sup.forEach(function(s){if(!by[s.cat]){by[s.cat]=[];cats.push(s.cat)}by[s.cat].push(s)});var q=SF.q.toLowerCase();
-  return '<div class="sec filters"><input type="search" data-s="q" placeholder="Find a supply" value="'+esc(SF.q)+'" class="grow"><button id="haveReset">Match my planner sheet</button></div>'+
-   '<p class="meta">Tap a supply to mark it on hand or missing. Your list saves'+(api()?' to the sheet, so your phone and computer match':' in this browser')+'. The planner sheet\'s own Have it? column is not changed.</p>'+
+function supHave(){var h=haveSet(),by={},cats=[];LIB.sup.forEach(function(s){if(!by[s.cat]){by[s.cat]=[];cats.push(s.cat)}by[s.cat].push(s)});var q=SF.q.toLowerCase(),E=SF.edit;
+  if(SF.hid){var hs=LIB.allSup.filter(function(x){return ED().hide.s[x._k]});return '<div class="sec filters"><b class="grow">Hidden supplies</b>'+hidBar('s',1)+'</div><div class="grid">'+hs.map(function(x){return hidCard('s',x)}).join('')+'</div>'+(hs.length?'':'<p class="empty">Nothing hidden.</p>')}
+  return '<div class="sec filters"><input type="search" data-s="q" placeholder="Find a supply" value="'+esc(SF.q)+'" class="grow"><button id="supEdit" class="'+(E?'pri':'')+'">'+(E?'Done editing':'Edit the list')+'</button>'+(E?hidBar('s',0):'<button id="haveReset">Match my planner sheet</button>')+'</div>'+
+   (E?'<p class="meta tip">Tap a supply to change its name, category, supervision level or hazards. Renaming one also renames it in every activity that uses it. Changes save '+esc(where())+'.</p>':'')+
+   (E?'':'<p class="meta">Tap a supply to mark it on hand or missing. Your list saves'+(api()?' to the sheet, so your phone and computer match':' in this browser')+'. The planner sheet\'s own Have it? column is not changed.</p>')+
    cats.map(function(c){var ss=by[c].filter(function(s){return !q||s.name.toLowerCase().indexOf(q)>=0});if(!ss.length)return '';var n=ss.filter(function(s){return h[s.name.toLowerCase()]}).length;
-    return '<div class="sec"><div class="bar" style="margin:0 0 6px"><h2 class="grow">'+esc(c)+' <span class="meta">'+n+' of '+ss.length+'</span></h2><button class="link" data-catall="'+esc(c)+'" data-on="1">All</button><button class="link" data-catall="'+esc(c)+'" data-on="0">None</button></div><div class="sups">'+
-     ss.map(function(s){var on=!!h[s.name.toLowerCase()];return '<button class="sup'+(on?' have':'')+'" data-sup="'+esc(s.name)+'" title="'+esc(s.hazards||'')+'">'+(on?'✓ ':'')+esc(s.name)+(s.level?' <i>L'+s.level+'</i>':'')+'</button>'}).join('')+'</div></div>'}).join('')}
+    return '<div class="sec"><div class="bar" style="margin:0 0 6px"><h2 class="grow">'+esc(c)+' <span class="meta">'+n+' of '+ss.length+'</span></h2>'+(E?'<button class="link" data-new="s" data-cat="'+esc(c)+'">+ Add a supply here</button>':'<button class="link" data-catall="'+esc(c)+'" data-on="1">All</button><button class="link" data-catall="'+esc(c)+'" data-on="0">None</button>')+'</div><div class="sups">'+
+     ss.map(function(s){var on=!!h[s.name.toLowerCase()];return E?'<span class="sup ed"><button class="sedn" data-edit="s|'+esc(s._k)+'">'+esc(s.name)+(s.level?' <i>L'+s.level+'</i>':'')+'</button><button class="sedx" data-hide="s|'+esc(s._k)+'" aria-label="Hide '+esc(s.name)+'">×</button></span>':'<button class="sup'+(on?' have':'')+'" data-sup="'+esc(s.name)+'" title="'+esc(s.hazards||'')+'">'+(on?'✓ ':'')+esc(s.name)+(s.level?' <i>L'+s.level+'</i>':'')+'</button>'}).join('')+'</div></div>'}).join('')}
 function supSafety(){var rows=LIB.safety||[],q=SF.q.toLowerCase();
   if(!rows.length)return '<div class="sec"><h2>Safety lookup comes from your planner sheet</h2><p>Connect the Craft & Activity Planner sheet in Settings to see the staff safety guide here.</p></div>';
   var cats=uniq(rows.map(function(r){return r.Category}));
@@ -850,11 +997,14 @@ function settingsBox(){var o=overlay('<div class="bar" style="justify-content:sp
   '<p class="meta">'+(CFG.api?'This copy already has one in config.js. Only fill this in to use a different sheet.':'Leave blank to save in this browser only.')+'</p>'+
   (api()?'<label>Your sync code</label><div class="code">'+esc(DB.me.code)+'</div><p class="meta">Your plans, templates and supply list are saved under this code. To see them on your phone, copy the link below and open it once there. Keep it to yourself.</p>'+
    '<div class="bar"><button class="alt" id="sCopy">Copy my device link</button></div><label>Use a sync code from another device</label><div class="bar"><input id="sCode" class="grow" placeholder="Paste a sync code"><button id="sUse">Use it</button></div>':'')+
+  '<label>Editor code <span class="meta">(lets this device change the planner sheet)</span></label><input id="sEk" style="width:100%" placeholder="From the Editor code tab in your Activity Planner - Plans sheet" value="'+esc(edKey())+'">'+
+  '<p class="meta">'+(canSheet()?'Edits in the Library and Supplies go straight into your Craft & Activity Planner sheet.':api()?'Without it, edits you make on the site save to your account but do not change the sheet.':'Connect the sheet above first.')+'</p>'+
   '<label>Planner library</label><p class="meta">'+esc(libNote())+(LIB&&LIB.updated?' · '+esc(new Date(LIB.updated).toLocaleString()):'')+'</p><div class="bar"><button id="sRef"'+(api()?'':' disabled')+'>Get the newest from the sheet</button></div>'+'<label>Backup</label><div class="bar"><button id="sDl">Download a backup</button><label class="link" style="margin:0;cursor:pointer">Load a backup<input type="file" id="sUp" accept=".json" hidden></label></div>');
   var sr=$('sRef');if(sr)sr.onclick=function(){sr.disabled=true;sr.textContent='Getting it…';loadLib(true).then(function(){o.remove();toast(LIB.src==='sheet'?'Library updated from the sheet':'Could not reach the sheet. Using the saved copy.');go(VIEW.v==='tl'?'tl':VIEW.v,{tl:VIEW.tl})})};
+  $('sEk').onchange=function(){DB.prefs.edKey=this.value.trim().toUpperCase();persist();if(canSheet()){var e=ED();['a','l','s'].forEach(function(k){Object.keys(e[k]).forEach(function(id){if(!e[k][id]._sent)e.pend[k+':'+id]=1})});persist();queueLib();toast('Editor code saved. Sending your site edits to the sheet.')}};
   $('sPl').onchange=function(){DB.prefs.plannerUrl=this.value.trim();savePrefs();$('lpLink').href=plannerUrl()};
   $('sApi').onchange=function(){DB.prefs.api=this.value.trim();persist();o.remove();LIBP=null;loadLib(true);pullAll().then(function(){go(VIEW.v==='tl'?'home':VIEW.v);settingsBox()})};
-  var cp=$('sCopy');if(cp)cp.onclick=function(){var u=location.href.split('#')[0].split('?')[0]+'#sync='+encodeURIComponent(DB.me.code)+(DB.prefs.api?'&api='+encodeURIComponent(DB.prefs.api):'');
+  var cp=$('sCopy');if(cp)cp.onclick=function(){var u=location.href.split('#')[0].split('?')[0]+'#sync='+encodeURIComponent(DB.me.code)+(DB.prefs.api?'&api='+encodeURIComponent(DB.prefs.api):'')+(edKey()?'&ek='+encodeURIComponent(edKey()):'');
     (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(function(){toast('Link copied')},function(){prompt('Copy this link',u)})};
   var us=$('sUse');if(us)us.onclick=function(){var c=$('sCode').value.trim();if(!c)return;DB.me.code=c;persist();o.remove();pullAll().then(function(){go('home')})};
   $('sDl').onclick=function(){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}));a.download='activity-planner-backup.json';a.click()};
@@ -862,7 +1012,7 @@ function settingsBox(){var o=overlay('<div class="bar" style="justify-content:sp
     (d.templates||[]).forEach(function(x){if(!DB.templates.some(function(y){return y.id===x.id}))DB.templates.push(x)});savePrefs();o.remove();go('home');toast('Backup loaded')}).catch(function(){toast('That file is not an Activity Planner backup')})}}
 
 /* ---------------- start ---------------- */
-(function(){var m=location.hash.match(/sync=([^&]+)/);if(m){DB.me.code=decodeURIComponent(m[1]);var a=location.hash.match(/api=([^&]+)/);if(a)DB.prefs.api=decodeURIComponent(a[1]);persist();history.replaceState(null,'',location.pathname)}})();
+(function(){var m=location.hash.match(/sync=([^&]+)/);if(m){DB.me.code=decodeURIComponent(m[1]);var a=location.hash.match(/api=([^&]+)/);if(a)DB.prefs.api=decodeURIComponent(a[1]);var ek=location.hash.match(/ek=([^&]+)/);if(ek)DB.prefs.edKey=decodeURIComponent(ek[1]);persist();history.replaceState(null,'',location.pathname)}})();
 document.addEventListener('keydown',function(e){var k=(e.key||'').toLowerCase();if((e.ctrlKey||e.metaKey)&&(k==='z'||k==='y')&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&!document.activeElement.isContentEditable){e.preventDefault();if(k==='y'||e.shiftKey)redo();else undo()}
   if(e.key==='Escape')closeFloat()});
 document.addEventListener('pointerdown',function(e){var f=$('float');if(f&&!f.contains(e.target)&&!e.target.closest('.blk')&&!e.target.closest('#toast')&&!e.target.closest('.overlay'))closeFloat()});
@@ -871,6 +1021,7 @@ $('setBtn').onclick=settingsBox;$('lpLink').href=plannerUrl();
 var q=new URLSearchParams(location.search);
 loadStd();loadLib();
 if(q.get('open')&&getTl(q.get('open')))go('tl',{tl:q.get('open')});else go(q.get('v')||'home');
+if(canSheet()&&Object.keys(ED().pend).length)queueLib();
 pullAll().then(function(){if(VIEW.v==='home')go('home');else if(VIEW.v==='tl'&&!EDIT&&!DRAG)drawTimeline()});
 window.addEventListener('beforeunload',function(){if(Object.keys(dirty).length)flush()});
 })();

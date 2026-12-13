@@ -153,3 +153,20 @@ details summary{cursor:pointer;margin-top:6px}
 #printArea.doc{page:portrait}
 .blk .ttl{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:12px;line-height:1.1}
 .blk .ttl[contenteditable=true]{display:block}
+
+/* v1.1: editing the library on the site */
+.acard .hid,.lcard .hid{position:absolute;top:7px;right:7px;width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:2px solid #cfc3e3;background:#fff;color:var(--mut);font-size:15px;line-height:1}
+.acard .hid:hover,.lcard .hid:hover{border-color:var(--coral);color:var(--coral)}
+.acard .ast{right:40px}.lcard{position:relative}.lcard h3{padding-right:28px}
+[data-ren]{cursor:text;border-bottom:2px dotted transparent}[data-ren]:hover{border-bottom-color:#b9a6e0}
+[data-ren][contenteditable=true]{background:#fff8d6;border-bottom-color:var(--coral);outline:none;padding:0 2px}
+.tip{background:var(--soft);border-radius:10px;padding:6px 10px;margin:0 0 10px}
+.float.ed{width:min(460px,94vw)}
+.float.ed input,.float.ed textarea,.float.ed select{width:100%}.float.ed textarea{min-height:64px;resize:vertical}
+.edgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+.tg{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}.tg .chip{font-size:13px;padding:2px 8px}
+.tg>button{min-height:30px;padding:2px 10px;font-size:13px;border-radius:999px;border:2px dashed #b9a6e0;background:#fff;color:var(--mut)}
+.tg>button.on{border:2px solid #16684a;background:#d9f4e9;color:#16684a}
+.sup.ed{display:inline-flex;align-items:center;gap:2px;border:2px solid var(--plum);color:var(--plum);padding:0 2px 0 0}
+.sup.ed button{border:0;background:none;min-height:28px;padding:0 6px;font-size:13px;color:inherit;font-weight:800}
+.sup.ed .sedx{padding:0 6px;font-size:15px;color:var(--mut)}.sup.ed .sedx:hover{color:var(--coral)}
